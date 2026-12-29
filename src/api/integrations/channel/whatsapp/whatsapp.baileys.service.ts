@@ -980,13 +980,13 @@ export class BaileysStartupService extends ChannelStartupService {
     this.eventHandler();
 
     this.client.ws.on('CB:call', (packet) => {
-      console.log('CB:call', packet);
+      this.logger.verbose('Incoming call signal');
       const payload = { event: 'CB:call', packet: packet };
       this.sendDataWebhook(Events.CALL, payload, true, ['websocket']);
     });
 
     this.client.ws.on('CB:ack,class:call', (packet) => {
-      console.log('CB:ack,class:call', packet);
+      this.logger.verbose('Call signal acknowledged');
       const payload = { event: 'CB:ack,class:call', packet: packet };
       this.sendDataWebhook(Events.CALL, payload, true, ['websocket']);
     });
@@ -1351,7 +1351,7 @@ export class BaileysStartupService extends ChannelStartupService {
             remoteLid,
             instanceId: this.instanceId,
             name: chat.name,
-            unreadMessages: chat.unreadCount,
+            unreadMessages: chat.unreadCount ?? 0,
           });
         }
 
@@ -1467,7 +1467,12 @@ export class BaileysStartupService extends ChannelStartupService {
         messages = undefined;
         chats = undefined;
       } catch (error) {
-        this.logger.error(error);
+        // Prisma messages may contain entire chat batches. Keep only a fixed class and the error code.
+        this.logger.error({
+          event: 'history.sync.failed',
+          kind: error instanceof Error && error.name === 'PrismaClientValidationError' ? 'validation' : 'sync',
+          code: /^P[0-9]{4}$/.test(String(error?.code)) ? error.code : undefined,
+        });
       }
     },
 
