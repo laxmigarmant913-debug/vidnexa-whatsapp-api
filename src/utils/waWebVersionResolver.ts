@@ -65,16 +65,17 @@ export function createWaWebVersionResolver({
       // Older entries lack the marker and used the bundled version on request failure.
       const isEmbedded = cached.isEmbedded ?? version.every((part, index) => part === embeddedVersion[index]);
       if (!isEmbedded) {
-        return { version, isLatest: false, error: cached.error, source: 'cache' };
+        return { version, isLatest: false, error, source: 'cache' };
       }
-      return useLastGood(cache, version, cached.error);
+      return useLastGood(cache, version, error);
     }
 
     const { version: fetchedVersion, isLatest } = await fetchFallback();
     const validVersion = isVersion(fetchedVersion);
     const version = validVersion ? fetchedVersion : embeddedVersion;
     const isEmbedded = !isLatest || !validVersion;
-    const entry = { version, isLatest: false, error, isEmbedded };
+    // Axios errors can retain live TCP handles. Cache only the version metadata.
+    const entry = { version, isLatest: false, isEmbedded };
     await cache.set(FALLBACK_CACHE_KEY, entry, CACHE_TTL_SECONDS);
 
     if (!isEmbedded) {
