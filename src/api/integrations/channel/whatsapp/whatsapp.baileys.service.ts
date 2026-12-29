@@ -95,6 +95,7 @@ import { makeProxyAgent } from '@utils/makeProxyAgent';
 import { normalizeFileName, resolveMentionsEveryOne } from '@utils/normalizeSendMessageOptions';
 import { getOnWhatsappCache, saveOnWhatsappCache } from '@utils/onWhatsappCache';
 import { publicHttpAgents, resolvePublicHost } from '@utils/outboundAddress';
+import { forwardPrivateDraft } from '@utils/privateDraft';
 import { pickProxyUrl } from '@utils/proxyList';
 import { status } from '@utils/renderStatus';
 import { sendTelemetry } from '@utils/sendTelemetry';
@@ -284,6 +285,7 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   private authStateProvider: AuthStateProvider;
+  private privateDraftCount = 0;
   private readonly msgRetryCounterCache: CacheStore = new NodeCache();
   private readonly userDevicesCache: CacheStore = new NodeCache({ stdTTL: 300000, useClones: false });
   private endSession = false;
@@ -1590,6 +1592,29 @@ export class BaileysStartupService extends ChannelStartupService {
               } catch {
                 this.logger.verbose('Chat insert record ignored');
               }
+            }
+          }
+
+          if (process.env.WA_INBOX_INSTANCE === this.instance.name) {
+            if (this.privateDraftCount >= 3) {
+              this.logger.warn('Private draft intake at capacity. Manual review required.');
+            } else {
+              this.privateDraftCount++;
+              void forwardPrivateDraft({
+                instance: this.instance.name,
+                type,
+                requestId,
+                message: received,
+                blocks: () => this.client.fetchBlocklist(),
+                audio: async () => {
+                  const message = { ...received, message: { audioMessage: { ...received.message.audioMessage } } };
+                  return (await this.getBase64FromMediaMessage({ message }, true))?.buffer ?? undefined;
+                },
+              })
+                .catch(() => this.logger.warn('Private draft intake failed'))
+                .finally(() => {
+                  this.privateDraftCount--;
+                });
             }
           }
 
